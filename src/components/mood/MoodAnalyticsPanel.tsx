@@ -572,6 +572,19 @@ export function MoodAnalyticsPanel({
             </article>
           </div>
 
+          <div className="rounded-2xl bg-sage-light/70 p-4">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-forest">
+              Weekly mood summary
+            </p>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">
+              {analytics.weekly.checkInCount === 0
+                ? 'No check-ins were recorded in the last 7 days. Your summary will appear whenever you choose to check in.'
+                : analytics.weekly.averageMoodScore === null
+                  ? `You recorded ${analytics.weekly.checkInCount} ${analytics.weekly.checkInCount === 1 ? 'check-in' : 'check-ins'} in the last 7 days.`
+                  : `You recorded ${analytics.weekly.checkInCount} ${analytics.weekly.checkInCount === 1 ? 'check-in' : 'check-ins'} in the last 7 days, with an average mood score of ${analytics.weekly.averageMoodScore.toFixed(1)} / 5.`}
+            </p>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <MoodComparison
               label="Week-over-week mood"
@@ -589,8 +602,12 @@ export function MoodAnalyticsPanel({
             />
             <article className="rounded-2xl bg-paper p-5 sm:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Check-in consistency</p>
-              <p className="mt-2 font-display text-3xl text-forest">{analytics.weekly.consistencyPercent}%</p>
-              <p className="mt-1 text-xs text-ink-soft">{analytics.weekly.checkInCount} recorded {analytics.weekly.checkInCount === 1 ? 'check-in' : 'check-ins'} across 7 days</p>
+              <p className="mt-2 font-display text-3xl text-forest">{analytics.weekly.checkInCount === 0 ? '—' : `${analytics.weekly.consistencyPercent}%`}</p>
+              <p className="mt-1 text-xs text-ink-soft">
+                {analytics.weekly.checkInCount === 0
+                  ? 'Check-ins are optional; add one whenever it feels right.'
+                  : `${analytics.weekly.checkInCount} recorded ${analytics.weekly.checkInCount === 1 ? 'check-in' : 'check-ins'} across 7 days`}
+              </p>
             </article>
           </div>
 

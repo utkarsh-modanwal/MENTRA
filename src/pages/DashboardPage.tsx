@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, BookOpen, LoaderCircle, Sprout } from 'lucide-react'
+import { ArrowRight, BookOpen, Footprints, LoaderCircle, Sprout, Wind } from 'lucide-react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { MoodAnalyticsPanel } from '../components/mood/MoodAnalyticsPanel'
@@ -33,6 +33,91 @@ function OverviewLoading() {
       <LoaderCircle size={18} className="animate-spin text-forest" />
       Gathering your recent check-ins and reflections…
     </div>
+  )
+}
+
+function WellnessGuidance({ checkIns }: { checkIns: MoodCheckIn[] }) {
+  const recentCheckIns = checkIns.slice(0, 3)
+  const hasEnoughHistory = recentCheckIns.length === 3
+  const recurringLowMood =
+    hasEnoughHistory &&
+    recentCheckIns.every((entry) => entry.mood === 'very_low' || entry.mood === 'low')
+  const hasStressRelatedTag = recentCheckIns.some((entry) =>
+    entry.emotion_tags.some((tag) =>
+      tag === 'anxious' || tag === 'overwhelmed' || tag === 'stressed',
+    ),
+  )
+  const suggestions = recurringLowMood
+    ? [
+        {
+          icon: Wind,
+          title: 'Pause for a few slow breaths',
+          detail: 'If it feels comfortable, let each exhale be a little longer for a minute.',
+        },
+        {
+          icon: BookOpen,
+          title: 'Put a few thoughts on paper',
+          detail: 'A few lines in your journal can be a gentle way to notice what is on your mind.',
+        },
+        {
+          icon: Footprints,
+          title: 'Take a little fresh-air break',
+          detail: 'If it feels right and works for you, step outside or take a short, easy walk.',
+        },
+      ]
+    : [
+        {
+          icon: BookOpen,
+          title: 'Notice what has been helping',
+          detail: 'You could jot down one small thing from your recent days that felt supportive.',
+        },
+        {
+          icon: Footprints,
+          title: 'Make room for a short break',
+          detail: 'A gentle stretch or a few minutes away from a task can offer a change of pace.',
+        },
+        {
+          icon: Wind,
+          title: hasStressRelatedTag ? 'Try a breathing pause' : 'Take a mindful moment',
+          detail: 'Pause for a few comfortable breaths and notice how you feel, without needing to change it.',
+        },
+      ]
+
+  return (
+    <section
+      className="rounded-[28px] border border-forest/10 bg-white p-6 sm:p-8"
+      aria-labelledby="wellness-guidance-heading"
+    >
+      <div className="flex items-start gap-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-sage-light text-forest">
+          <Sprout size={22} strokeWidth={1.6} aria-hidden="true" />
+        </span>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">
+            Early wellness signals
+          </p>
+          <h2 id="wellness-guidance-heading" className="mt-2 font-display text-2xl text-ink">
+            Small ways to care for yourself
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">
+            {!hasEnoughHistory
+              ? 'There isn’t enough recent check-in history to notice a pattern yet. As you continue checking in, this space will reflect only what you choose to record.'
+              : recurringLowMood
+                ? 'Your three most recent check-ins were on the lower side. This is only a reflection of your entries, not a diagnosis. If it feels helpful, you might try one of these gentle ideas.'
+                : 'Your three most recent check-ins don’t show a recurring low-mood pattern. Keep noticing how you feel at your own pace; these optional ideas are here whenever they help.'}
+          </p>
+        </div>
+      </div>
+      <ul className="mt-6 grid gap-3 sm:grid-cols-3">
+        {suggestions.map(({ icon: Icon, title, detail }) => (
+          <li key={title} className="rounded-2xl bg-paper p-4">
+            <Icon size={18} className="text-forest" aria-hidden="true" />
+            <h3 className="mt-3 text-sm font-semibold text-ink">{title}</h3>
+            <p className="mt-1 text-xs leading-5 text-ink-soft">{detail}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -177,6 +262,8 @@ export default function DashboardPage() {
           </section>
 
           <MoodAnalyticsPanel timezone={timezone} analyticsData={analytics} />
+
+          <WellnessGuidance checkIns={checkIns} />
 
           <section className="rounded-[28px] border border-ink/5 bg-white p-6 sm:p-8">
             <div className="mb-5 flex items-end justify-between gap-4">
