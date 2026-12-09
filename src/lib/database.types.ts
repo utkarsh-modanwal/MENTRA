@@ -117,6 +117,30 @@ export type Database = {
         }
         Relationships: []
       }
+      wellness_assessments: {
+        Row: {
+          id: string
+          user_id: string
+          answers: number[]
+          total_score: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id?: string
+          answers: number[]
+          total_score: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          answers?: number[]
+          total_score?: number
+          created_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: Record<string, never>
     Functions: Record<string, never>

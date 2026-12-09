@@ -11,6 +11,7 @@ import {
   Menu,
   Settings,
   Sprout,
+  HeartPulse,
   UserRound,
   X,
 } from 'lucide-react'
@@ -57,6 +58,7 @@ const navigationGroups = [
       { to: '/dashboard/check-in', label: 'Daily check-in', icon: ClipboardCheck },
       { to: '/dashboard/history', label: 'Mood history', icon: CalendarDays },
       { to: '/dashboard/insights', label: 'Mood insights', icon: ChartNoAxesCombined },
+      { to: '/dashboard/assessment', label: 'Wellness assessment', icon: HeartPulse },
       { to: '/dashboard/journal', label: 'Journal', icon: BookOpen },
     ],
   },

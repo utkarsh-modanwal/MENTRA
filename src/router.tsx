@@ -17,6 +17,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const DailyCheckInPage = lazy(() => import('./pages/DailyCheckInPage'))
 const MoodHistoryPage = lazy(() => import('./pages/MoodHistoryPage'))
 const MoodInsightsPage = lazy(() => import('./pages/MoodInsightsPage'))
+const WellnessAssessmentPage = lazy(() => import('./pages/WellnessAssessmentPage'))
 const JournalPage = lazy(() => import('./pages/JournalPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -52,6 +53,7 @@ export const router = createBrowserRouter([
           { path: 'check-in', element: withLoading(DailyCheckInPage) },
           { path: 'history', element: withLoading(MoodHistoryPage) },
           { path: 'insights', element: withLoading(MoodInsightsPage) },
+          { path: 'assessment', element: withLoading(WellnessAssessmentPage) },
           { path: 'journal', element: withLoading(JournalPage) },
           { path: 'profile', element: withLoading(ProfilePage) },
           { path: 'settings', element: withLoading(SettingsPage) },
