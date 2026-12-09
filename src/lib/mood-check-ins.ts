@@ -20,6 +20,10 @@ export const EMOTION_OPTIONS: { value: EmotionTag; label: string }[] = [
   { value: 'lonely', label: 'Lonely' },
   { value: 'grateful', label: 'Grateful' },
   { value: 'overwhelmed', label: 'Overwhelmed' },
+  { value: 'stressed', label: 'Stressed' },
+  { value: 'motivated', label: 'Motivated' },
+  { value: 'confused', label: 'Confused' },
+  { value: 'excited', label: 'Excited' },
 ]
 
 export const INTENSITY_OPTIONS = [
@@ -62,6 +66,39 @@ export function getLocalDateString(date = new Date()) {
   return `${year}-${month}-${day}`
 }
 
+export function getDateStringInTimezone(
+  date: Date,
+  timezone: string,
+) {
+  const parts = new Map(
+    new Intl.DateTimeFormat('en', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .formatToParts(date)
+      .map(({ type, value }) => [type, value]),
+  )
+  const year = parts.get('year')
+  const month = parts.get('month')
+  const day = parts.get('day')
+  if (!year || !month || !day) {
+    throw new Error('The local check-in date could not be calculated.')
+  }
+  return `${year}-${month}-${day}`
+}
+
+export function shiftDateString(dateString: string, days: number) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, day + days, 12))
+  return [
+    shifted.getUTCFullYear(),
+    String(shifted.getUTCMonth() + 1).padStart(2, '0'),
+    String(shifted.getUTCDate()).padStart(2, '0'),
+  ].join('-')
+}
+
 export function formatLocalDate(dateString: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString)
   if (!match) return dateString
@@ -88,7 +125,22 @@ export function formatLocalDate(dateString: string) {
   }).format(localDate)
 }
 
-export async function loadMoodCheckIns(userId: string, beforeDate?: string) {
+export type MoodCheckInQuery = {
+  beforeDate?: string
+  fromDate?: string
+  toDate?: string
+  pageSize?: number
+}
+
+export async function loadMoodCheckIns(
+  userId: string,
+  {
+    beforeDate,
+    fromDate,
+    toDate,
+    pageSize = MOOD_CHECK_INS_PAGE_SIZE,
+  }: MoodCheckInQuery = {},
+) {
   const client = requireSupabase()
   let query = client
     .from('mood_check_ins')
@@ -96,18 +148,31 @@ export async function loadMoodCheckIns(userId: string, beforeDate?: string) {
     .eq('user_id', userId)
 
   if (beforeDate) query = query.lt('check_in_date', beforeDate)
+  if (fromDate) query = query.gte('check_in_date', fromDate)
+  if (toDate) query = query.lte('check_in_date', toDate)
 
   const { data, error } = await query
     .order('check_in_date', { ascending: false })
-    .range(0, MOOD_CHECK_INS_PAGE_SIZE - 1)
+    .order('id', { ascending: true })
+    .range(0, pageSize - 1)
 
   if (error) throw error
 
   const entries = data ?? []
   return {
     entries,
-    hasMore: entries.length === MOOD_CHECK_INS_PAGE_SIZE,
+    hasMore: entries.length === pageSize,
   }
+}
+
+export async function countMoodCheckIns(userId: string) {
+  const { count, error } = await requireSupabase()
+    .from('mood_check_ins')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+
+  if (error) throw error
+  return count ?? 0
 }
 
 export async function saveMoodCheckIn(
@@ -129,6 +194,44 @@ export async function saveMoodCheckIn(
 
   if (error) throw error
   return data
+}
+
+export async function updateMoodCheckIn(
+  userId: string,
+  checkInId: string,
+  draft: MoodCheckInDraft,
+) {
+  const client = requireSupabase()
+  const { data, error } = await client
+    .from('mood_check_ins')
+    .update({
+      mood: draft.mood,
+      intensity: draft.intensity,
+      emotion_tags: draft.emotion_tags,
+      reflection: draft.reflection,
+    })
+    .eq('user_id', userId)
+    .eq('id', checkInId)
+    .select('*')
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) throw new Error('This check-in could not be found or updated.')
+  return data
+}
+
+export async function deleteMoodCheckIn(userId: string, checkInId: string) {
+  const client = requireSupabase()
+  const { data, error } = await client
+    .from('mood_check_ins')
+    .delete()
+    .eq('user_id', userId)
+    .eq('id', checkInId)
+    .select('id')
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) throw new Error('This check-in could not be found or deleted.')
 }
 
 export function isDuplicateMoodCheckInError(error: unknown) {

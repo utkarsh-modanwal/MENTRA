@@ -18,8 +18,16 @@ export async function syncProfileTimezone(
   userId: string,
   profile: ProfileTimezoneData,
 ) {
+  if (profile.timezone) {
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: profile.timezone })
+      return profile
+    } catch {
+      throw new Error('Your saved timezone is invalid. Update it in your profile settings.')
+    }
+  }
+
   const timezone = getBrowserTimezone()
-  if (profile.timezone === timezone) return profile
   if (!supabase) {
     throw new Error(
       supabaseConfigurationError ??

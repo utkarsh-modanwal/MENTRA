@@ -1,195 +1,256 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { LoaderCircle, Sprout } from 'lucide-react'
-import { useOutletContext } from 'react-router-dom'
-import type { DashboardOutletContext } from '../components/layout/DashboardLayout'
+import { useEffect, useState } from 'react'
+import { ArrowRight, BookOpen, LoaderCircle, Sprout } from 'lucide-react'
+import { Link, useOutletContext } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import { MoodAnalyticsPanel } from '../components/mood/MoodAnalyticsPanel'
-import { MoodCheckInPanel } from '../components/mood/MoodCheckInPanel'
+import type { DashboardOutletContext } from '../components/layout/DashboardLayout'
+import { getAuthErrorMessage } from '../lib/auth-errors'
+import {
+  formatLocalDate,
+  getDateStringInTimezone,
+  loadMoodCheckIns,
+  countMoodCheckIns,
+  MOOD_OPTIONS,
+  type MoodCheckIn,
+} from '../lib/mood-check-ins'
+import { loadJournalEntries, type JournalEntry } from '../lib/journal'
+import { getBrowserTimezone } from '../lib/profile-timezone'
+import { loadMoodAnalytics, type MoodAnalytics } from '../lib/mood-analytics'
+
+function MetricCard({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <article className="rounded-2xl bg-paper p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{label}</p>
+      <p className="mt-2 font-display text-3xl text-forest">{value}</p>
+      <p className="mt-1 text-xs leading-5 text-ink-soft">{note}</p>
+    </article>
+  )
+}
+
+function OverviewLoading() {
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-2xl bg-white p-6 text-sm text-ink-soft">
+      <LoaderCircle size={18} className="animate-spin text-forest" />
+      Gathering your recent check-ins and reflections…
+    </div>
+  )
+}
 
 export default function DashboardPage() {
-  const {
-    profile,
-    profileName,
-    isProfileLoading,
-    profileError,
-    isTimezoneReady,
-    timezoneError,
-    profileFeedback,
-    isSavingProfile,
-    ensureProfileTimezone,
-    saveProfileName,
-    clearProfileFeedback,
-    reloadProfile,
-  } = useOutletContext<DashboardOutletContext>()
-  const [fullName, setFullName] = useState(profile?.full_name ?? '')
-  const [formError, setFormError] = useState<string | null>(null)
-  const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0)
+  const { user } = useAuth()
+  const { profileName, profile, isProfileLoading, profileError } =
+    useOutletContext<DashboardOutletContext>()
+  const timezone = profile?.timezone ?? getBrowserTimezone()
+  const [today, setToday] = useState(() => getDateStringInTimezone(new Date(), timezone))
+  const [checkIns, setCheckIns] = useState<MoodCheckIn[]>([])
+  const [totalCheckIns, setTotalCheckIns] = useState<number | null>(null)
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([])
+  const [journalError, setJournalError] = useState<string | null>(null)
+  const [isJournalLoading, setIsJournalLoading] = useState(true)
+  const [analytics, setAnalytics] = useState<MoodAnalytics | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
-    setFullName(profile?.full_name ?? '')
-  }, [profile?.full_name])
+    const refresh = () => setToday(getDateStringInTimezone(new Date(), timezone))
+    refresh()
+    window.addEventListener('focus', refresh)
+    const intervalId = window.setInterval(refresh, 60_000)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.clearInterval(intervalId)
+    }
+  }, [timezone])
 
-  async function handleProfileSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setFormError(null)
-    const trimmedName = fullName.trim()
-
-    if (!trimmedName || trimmedName.length > 120) {
-      setFormError('Enter a name between 1 and 120 characters.')
+  useEffect(() => {
+    let active = true
+    const userId = user?.id
+    setIsLoading(true)
+    setError(null)
+    setJournalError(null)
+    setJournalEntries([])
+    setIsJournalLoading(true)
+    if (!userId) {
+      setError('Your session is unavailable. Sign in again to view your overview.')
+      setIsLoading(false)
+      setIsJournalLoading(false)
       return
     }
 
-    await saveProfileName(trimmedName)
-  }
+    void loadJournalEntries(userId, { pageSize: 3 })
+      .then(({ entries }) => {
+        if (active) setJournalEntries(entries)
+      })
+      .catch((loadError: unknown) => {
+        if (active) setJournalError(getAuthErrorMessage(loadError))
+      })
+      .finally(() => {
+        if (active) setIsJournalLoading(false)
+      })
 
-  const isNameChanged = fullName.trim() !== (profile?.full_name?.trim() ?? '')
+    void Promise.all([
+      loadMoodCheckIns(userId, { pageSize: 5 }),
+      countMoodCheckIns(userId),
+      loadMoodAnalytics(userId, today),
+    ])
+      .then(([recentCheckIns, count, moodAnalytics]) => {
+        if (!active) return
+        setCheckIns(recentCheckIns.entries)
+        setTotalCheckIns(count)
+        setAnalytics(moodAnalytics)
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(getAuthErrorMessage(loadError))
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [user?.id, today, reloadCount])
+
+  const todayCheckIn = checkIns.find((entry) => entry.check_in_date === today)
+  const moodLabel = todayCheckIn
+    ? MOOD_OPTIONS.find((option) => option.value === todayCheckIn.mood)?.label
+    : null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <section className="rounded-[28px] border border-ink/5 bg-white px-6 py-10 sm:px-10 sm:py-12">
-        <div className="mx-auto max-w-xl text-center">
+        <div className="mx-auto max-w-2xl text-center">
           <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-light text-forest">
-            {isProfileLoading ? (
-              <LoaderCircle size={23} className="animate-spin" aria-label="Loading profile" />
-            ) : (
-              <Sprout size={27} strokeWidth={1.6} />
-            )}
+            {isProfileLoading ? <LoaderCircle size={23} className="animate-spin" /> : <Sprout size={27} strokeWidth={1.6} />}
           </span>
-          <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-forest">
-            Your MENTRA space
+          <p className="mt-5 text-xs font-bold uppercase tracking-[0.18em] text-forest">Your MENTRA space</p>
+          <h1 className="mt-3 font-display text-4xl text-ink sm:text-5xl">
+            {profileError
+              ? 'Your space is taking a moment.'
+              : profileName
+                ? `Welcome back, ${profileName}.`
+                : 'A space to check in.'}
+          </h1>
+          <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-ink-soft">
+            {profileError ?? 'Take a gentle moment to notice how you are feeling today.'}
           </p>
-          {isProfileLoading ? (
-            <div className="mt-3" role="status" aria-live="polite">
-              <h1 className="font-display text-4xl text-ink sm:text-5xl">
-                Loading your profile…
-              </h1>
-              <p className="mt-4 text-sm leading-6 text-ink-soft">
-                Your dashboard will be ready in a moment.
-              </p>
-            </div>
-          ) : profileError ? (
-            <div className="mt-3" role="alert">
-              <h1 className="font-display text-4xl text-ink sm:text-5xl">
-                We couldn’t load your profile.
-              </h1>
-              <p className="mt-4 text-sm leading-6 text-ink-soft">{profileError}</p>
-              <button
-                type="button"
-                onClick={reloadProfile}
-                className="mt-6 min-h-11 rounded-full border border-ink/15 px-5 text-sm font-semibold text-forest transition-colors hover:bg-sage-light"
-              >
-                Try again
-              </button>
-            </div>
-          ) : !profile ? (
-            <div className="mt-3" role="status">
-              <h1 className="font-display text-4xl text-ink sm:text-5xl">
-                Your profile isn’t here yet.
-              </h1>
-              <p className="mt-4 text-sm leading-6 text-ink-soft">
-                No profile record was returned for this account. Check that the profile migration and automatic profile creation are configured, then try again.
-              </p>
-              <button
-                type="button"
-                onClick={reloadProfile}
-                className="mt-6 min-h-11 rounded-full border border-ink/15 px-5 text-sm font-semibold text-forest transition-colors hover:bg-sage-light"
-              >
-                Reload profile
-              </button>
-            </div>
-          ) : (
-            <>
-              <h1 className="mt-3 font-display text-4xl text-ink sm:text-5xl">
-                {profileName ? `Welcome back, ${profileName}.` : 'A space to check in.'}
-              </h1>
-              <p className="mt-5 text-sm leading-6 text-ink-soft">
-                Take a gentle moment to notice how you’re feeling today.
-              </p>
-              <div className="mt-7 inline-flex items-center gap-2 rounded-full bg-sage-light px-4 py-2 text-xs font-semibold text-forest">
-                <span className="size-1.5 rounded-full bg-forest" />
-                Your private dashboard is ready
-              </div>
-            </>
-          )}
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <Link to="/dashboard/check-in" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-forest px-5 text-sm font-semibold text-white hover:bg-forest-dark">
+              {todayCheckIn ? 'View today’s check-in' : 'Start today’s check-in'} <ArrowRight size={15} />
+            </Link>
+            <Link to="/dashboard/journal" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-ink/15 px-5 text-sm font-semibold text-forest hover:bg-sage-light">
+              Write in your journal <BookOpen size={15} />
+            </Link>
+          </div>
         </div>
       </section>
 
-      {!isProfileLoading && !profileError && profile && (
-        <section className="rounded-[28px] border border-ink/5 bg-white p-6 sm:p-8">
-          <div className="mb-7">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">
-              Your profile
-            </p>
-            <h2 className="mt-2 font-display text-3xl text-ink">Profile details</h2>
-            <p className="mt-2 text-sm leading-6 text-ink-soft">
-              Update the name shown in your private MENTRA space.
-            </p>
+      {todayCheckIn && moodLabel && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-forest/10 bg-sage-light p-5">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-forest">Today’s mood</p>
+            <p className="mt-1 font-display text-2xl text-ink">{moodLabel}</p>
+            <p className="mt-1 text-sm text-ink-soft">Intensity {todayCheckIn.intensity}/5 · {formatLocalDate(today)}</p>
           </div>
-
-          <form onSubmit={handleProfileSave} className="max-w-xl space-y-5">
-            <div>
-              <label htmlFor="profile-full-name" className="mb-2 block text-sm font-semibold text-ink">
-                Full name
-              </label>
-              <input
-                id="profile-full-name"
-                name="full_name"
-                type="text"
-                autoComplete="name"
-                value={fullName}
-                onChange={(event) => {
-                  setFullName(event.target.value)
-                  setFormError(null)
-                  clearProfileFeedback()
-                }}
-                maxLength={120}
-                required
-                disabled={isSavingProfile}
-                className="min-h-12 w-full rounded-xl border border-ink/10 bg-paper/70 px-4 py-3 text-sm text-ink outline-none transition focus:border-forest/50 focus:ring-4 focus:ring-forest/10 disabled:cursor-not-allowed disabled:opacity-60"
-              />
-            </div>
-
-            <div>
-              <p className="mb-2 text-sm font-semibold text-ink">Email address</p>
-              <p className="rounded-xl bg-paper px-4 py-3 text-sm text-ink-soft">
-                {profile.email || 'No email address is available for this account.'}
-              </p>
-              <p className="mt-2 text-xs text-ink-soft">
-                Email changes are managed by your authentication provider.
-              </p>
-            </div>
-
-            {(formError || profileFeedback) && (
-              <p
-                role={formError || profileFeedback?.type === 'error' ? 'alert' : 'status'}
-                aria-live="polite"
-                className={`rounded-2xl p-4 text-sm leading-6 ${
-                  formError || profileFeedback?.type === 'error'
-                    ? 'bg-[#fff3ef] text-[#8a4435]'
-                    : 'bg-sage-light text-forest-dark'
-                }`}
-              >
-                {formError || profileFeedback?.message}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={isSavingProfile || !isNameChanged}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-forest px-5 text-sm font-semibold text-white transition-colors hover:bg-forest-dark disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isSavingProfile && <LoaderCircle size={16} className="animate-spin" />}
-              {isSavingProfile ? 'Saving…' : 'Save changes'}
-            </button>
-          </form>
+          <Link to="/dashboard/history" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-forest hover:bg-paper">
+            View history <ArrowRight size={14} />
+          </Link>
         </section>
       )}
-      <MoodAnalyticsPanel refreshKey={analyticsRefreshKey} />
-      <MoodCheckInPanel
-        isTimezoneReady={isTimezoneReady}
-        timezoneError={timezoneError}
-        ensureProfileTimezone={ensureProfileTimezone}
-        onSaved={() => setAnalyticsRefreshKey((key) => key + 1)}
-      />
+
+      {isLoading ? (
+        <OverviewLoading />
+      ) : error ? (
+        <div role="alert" className="rounded-2xl bg-[#fff3ef] p-5 text-sm leading-6 text-[#8a4435]">
+          <p>{error}</p>
+          <button type="button" onClick={() => setReloadCount((count) => count + 1)} className="mt-2 font-semibold underline">
+            Try again
+          </button>
+        </div>
+      ) : analytics && totalCheckIns !== null ? (
+        <>
+          <section aria-label="Your activity" className="grid gap-3 sm:grid-cols-3">
+            <MetricCard label="Total check-ins" value={String(totalCheckIns)} note="All the moments you have recorded" />
+            <MetricCard label="This week" value={String(analytics.weekly.checkInCount)} note="Check-ins over the last 7 days" />
+            <MetricCard label="This month" value={String(analytics.monthly.checkInCount)} note="Check-ins in the current calendar month" />
+          </section>
+
+          <MoodAnalyticsPanel timezone={timezone} analyticsData={analytics} />
+
+          <section className="rounded-[28px] border border-ink/5 bg-white p-6 sm:p-8">
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">Your reflections</p>
+                <h2 className="mt-2 font-display text-3xl text-ink">Recent check-ins</h2>
+              </div>
+              <Link to="/dashboard/history" className="inline-flex items-center gap-1 text-sm font-semibold text-forest hover:underline">
+                All history <ArrowRight size={14} />
+              </Link>
+            </div>
+            {checkIns.length === 0 ? (
+              <p className="rounded-2xl bg-paper p-5 text-sm leading-6 text-ink-soft">
+                Your recent check-ins will appear here after your first daily reflection.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {checkIns.map((entry) => (
+                  <article key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-paper p-4">
+                    <div>
+                      <p className="font-semibold text-ink">{MOOD_OPTIONS.find((option) => option.value === entry.mood)?.label ?? entry.mood}</p>
+                      <p className="mt-1 text-xs text-ink-soft">{formatLocalDate(entry.check_in_date)} · Intensity {entry.intensity}/5</p>
+                    </div>
+                    {entry.emotion_tags.length > 0 && (
+                      <p className="text-xs text-forest">{entry.emotion_tags.slice(0, 3).join(' · ')}</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-[28px] border border-ink/5 bg-white p-6 sm:p-8">
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">Your journal</p>
+                <h2 className="mt-2 font-display text-3xl text-ink">Recent writing</h2>
+              </div>
+              <Link to="/dashboard/journal" className="inline-flex items-center gap-1 text-sm font-semibold text-forest hover:underline">
+                Open journal <ArrowRight size={14} />
+              </Link>
+            </div>
+            {isJournalLoading ? (
+              <div role="status" className="flex items-center gap-3 rounded-2xl bg-paper p-5 text-sm text-ink-soft">
+                <LoaderCircle size={16} className="animate-spin text-forest" /> Loading your recent entries…
+              </div>
+            ) : journalError ? (
+              <div role="alert" className="rounded-2xl bg-[#fff3ef] p-5 text-sm leading-6 text-[#8a4435]">
+                <p>{journalError}</p>
+                <button type="button" onClick={() => setReloadCount((count) => count + 1)} className="mt-2 font-semibold underline">
+                  Retry journal loading
+                </button>
+              </div>
+            ) : journalEntries.length === 0 ? (
+              <div className="rounded-2xl bg-paper p-5">
+                <p className="font-semibold text-ink">A private page is ready for you.</p>
+                <p className="mt-1 text-sm leading-6 text-ink-soft">Your recent journal entries will appear here.</p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-3">
+                {journalEntries.map((entry) => (
+                  <article key={entry.id} className="rounded-2xl bg-paper p-4">
+                    <h3 className="truncate font-semibold text-ink">{entry.title}</h3>
+                    <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink-soft">{entry.content}</p>
+                    <time className="mt-3 block text-xs text-ink-soft" dateTime={entry.created_at}>
+                      {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: timezone }).format(new Date(entry.created_at))}
+                    </time>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
     </div>
   )
 }

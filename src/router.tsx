@@ -14,6 +14,12 @@ const SignupPage = lazy(() => import('./pages/SignupPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const DailyCheckInPage = lazy(() => import('./pages/DailyCheckInPage'))
+const MoodHistoryPage = lazy(() => import('./pages/MoodHistoryPage'))
+const MoodInsightsPage = lazy(() => import('./pages/MoodInsightsPage'))
+const JournalPage = lazy(() => import('./pages/JournalPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 function withLoading(Component: LazyExoticComponent<ComponentType>) {
   return (
@@ -41,7 +47,15 @@ export const router = createBrowserRouter([
             <DashboardLayout />
           </ProtectedRoute>
         ),
-        children: [{ index: true, element: withLoading(DashboardPage) }],
+        children: [
+          { index: true, element: withLoading(DashboardPage) },
+          { path: 'check-in', element: withLoading(DailyCheckInPage) },
+          { path: 'history', element: withLoading(MoodHistoryPage) },
+          { path: 'insights', element: withLoading(MoodInsightsPage) },
+          { path: 'journal', element: withLoading(JournalPage) },
+          { path: 'profile', element: withLoading(ProfilePage) },
+          { path: 'settings', element: withLoading(SettingsPage) },
+        ],
       },
       { path: '*', Component: NotFoundPage },
     ],

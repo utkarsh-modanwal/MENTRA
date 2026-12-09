@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
 import {
+  BookOpen,
+  CalendarDays,
   CircleUserRound,
+  ClipboardCheck,
+  ChartNoAxesCombined,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
   Menu,
+  Settings,
   Sprout,
+  UserRound,
   X,
 } from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
@@ -37,9 +43,31 @@ export type DashboardOutletContext = {
   isSavingProfile: boolean
   ensureProfileTimezone: () => Promise<void>
   saveProfileName: (fullName: string) => Promise<boolean>
+  saveProfileSettings: (fullName: string, timezone: string) => Promise<boolean>
+  signOut: () => Promise<void>
   clearProfileFeedback: () => void
   reloadProfile: () => void
 }
+
+const navigationGroups = [
+  {
+    label: 'Your space',
+    links: [
+      { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+      { to: '/dashboard/check-in', label: 'Daily check-in', icon: ClipboardCheck },
+      { to: '/dashboard/history', label: 'Mood history', icon: CalendarDays },
+      { to: '/dashboard/insights', label: 'Mood insights', icon: ChartNoAxesCombined },
+      { to: '/dashboard/journal', label: 'Journal', icon: BookOpen },
+    ],
+  },
+  {
+    label: 'Personal',
+    links: [
+      { to: '/dashboard/profile', label: 'Profile', icon: UserRound },
+      { to: '/dashboard/settings', label: 'Settings', icon: Settings },
+    ],
+  },
+]
 
 export function DashboardLayout() {
   const navigate = useNavigate()
@@ -132,13 +160,13 @@ export function DashboardLayout() {
     }
 
     try {
-      const browserTimezone = getBrowserTimezone()
-      if (profile.timezone === browserTimezone) {
+      if (profile.timezone) {
         setTimezoneError(null)
         setIsTimezoneReady(true)
         return
       }
 
+      getBrowserTimezone()
       setIsTimezoneReady(false)
       const synchronizedProfile = await syncProfileTimezone(user.id, profile)
       setProfile(synchronizedProfile)
@@ -152,11 +180,29 @@ export function DashboardLayout() {
   }
 
   async function saveProfileName(fullName: string) {
+    return saveProfileSettings(
+      fullName,
+      profile?.timezone ?? getBrowserTimezone(),
+    )
+  }
+
+  async function saveProfileSettings(fullName: string, timezone: string) {
     const trimmedName = fullName.trim()
+    const trimmedTimezone = timezone.trim()
     if (!trimmedName || trimmedName.length > 120) {
       setProfileFeedback({
         type: 'error',
         message: 'Enter a name between 1 and 120 characters.',
+      })
+      return false
+    }
+
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: trimmedTimezone })
+    } catch {
+      setProfileFeedback({
+        type: 'error',
+        message: 'Enter a valid IANA timezone, such as America/Los_Angeles.',
       })
       return false
     }
@@ -175,7 +221,7 @@ export function DashboardLayout() {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .update({ full_name: trimmedName })
+        .update({ full_name: trimmedName, timezone: trimmedTimezone })
         .eq('id', user.id)
         .select('full_name, email, timezone')
         .maybeSingle()
@@ -198,9 +244,11 @@ export function DashboardLayout() {
       }
 
       setProfile(data)
+      setIsTimezoneReady(true)
+      setTimezoneError(null)
       setProfileFeedback({
         type: 'success',
-        message: 'Your profile name has been updated.',
+        message: 'Your profile has been updated.',
       })
       return true
     } catch (error: unknown) {
@@ -287,26 +335,35 @@ export function DashboardLayout() {
           </button>
         </div>
 
-        <div className="mt-12">
-          <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-soft/60">
-            Your space
-          </p>
-          <NavLink
-            to="/dashboard"
-            end
-            onClick={() => setMobileSidebarOpen(false)}
-            className={({ isActive }) =>
-              `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors ${
-                isActive
-                  ? 'bg-sage-light text-forest'
-                  : 'text-ink-soft hover:bg-paper hover:text-ink'
-              }`
-            }
-          >
-            <LayoutDashboard size={17} />
-            Overview
-          </NavLink>
-        </div>
+        <nav className="mt-12 min-h-0 flex-1 space-y-8 overflow-y-auto" aria-label="Dashboard navigation">
+          {navigationGroups.map((group) => (
+            <div key={group.label}>
+              <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-ink-soft/60">
+                {group.label}
+              </p>
+              <div className="space-y-1">
+                {group.links.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={to === '/dashboard'}
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors ${
+                        isActive
+                          ? 'bg-sage-light text-forest'
+                          : 'text-ink-soft hover:bg-paper hover:text-ink'
+                      }`
+                    }
+                  >
+                    <Icon size={17} />
+                    {label}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
 
         <div className="mt-auto">
           <div className="mb-5 rounded-2xl bg-paper p-4">
@@ -397,6 +454,8 @@ export function DashboardLayout() {
               isSavingProfile,
               ensureProfileTimezone,
               saveProfileName,
+              saveProfileSettings,
+              signOut: handleSignOut,
               clearProfileFeedback,
               reloadProfile: () => setProfileReloadCount((count) => count + 1),
             } satisfies DashboardOutletContext}

@@ -10,7 +10,7 @@ import {
   Sprout,
   UserRound,
 } from 'lucide-react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { getAuthErrorMessage } from '../../lib/auth-errors'
 import { supabase } from '../../lib/supabase'
@@ -126,6 +126,24 @@ function VisibilityToggle({
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const from = (
+    location.state as
+      | {
+          from?: {
+            pathname?: unknown
+            search?: unknown
+            hash?: unknown
+          }
+        }
+      | null
+      | undefined
+  )?.from
+  const returnPath =
+    typeof from?.pathname === 'string' &&
+    (from.pathname === '/dashboard' || from.pathname.startsWith('/dashboard/'))
+      ? `${from.pathname}${typeof from.search === 'string' ? from.search : ''}${typeof from.hash === 'string' ? from.hash : ''}`
+      : '/dashboard'
   const {
     user,
     isLoading,
@@ -154,7 +172,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   if ((mode === 'login' || mode === 'signup') && user) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={mode === 'login' ? returnPath : '/dashboard'} replace />
   }
 
   const emailChanged = (event: ChangeEvent<HTMLInputElement>) => {
@@ -228,7 +246,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           setFeedback({ type: 'error', message: getAuthErrorMessage(error) })
         } else if (data.session) {
           acceptSession(data.session)
-          navigate('/dashboard', { replace: true })
+          navigate(returnPath, { replace: true })
         } else {
           setFeedback({
             type: 'error',

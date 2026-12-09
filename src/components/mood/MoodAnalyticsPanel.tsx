@@ -13,7 +13,11 @@ import {
   type MoodAnalytics,
 } from '../../lib/mood-analytics'
 import type { MoodValue } from '../../lib/database.types'
-import { EMOTION_OPTIONS, getLocalDateString } from '../../lib/mood-check-ins'
+import {
+  EMOTION_OPTIONS,
+  getDateStringInTimezone,
+} from '../../lib/mood-check-ins'
+import { getBrowserTimezone } from '../../lib/profile-timezone'
 
 type ChartPoint = {
   date: string
@@ -36,9 +40,8 @@ function WeeklyMoodChart({ analytics }: { analytics: MoodAnalytics }) {
     }
   })
   const segments = points.flatMap((point, index) => {
-    if (!point) return []
-    const previous = points.slice(0, index).reverse().find(Boolean)
-    return previous
+    const previous = index > 0 ? points[index - 1] : null
+    return point && previous
       ? [{ x1: previous.x, y1: previous.y, x2: point.x, y2: point.y }]
       : []
   })
@@ -154,6 +157,122 @@ function WeeklyMoodChart({ analytics }: { analytics: MoodAnalytics }) {
   )
 }
 
+function MonthlyMoodChart({ analytics }: { analytics: MoodAnalytics }) {
+  const { dailyTrend, checkInCount, startDate } = analytics.monthly
+  const points = dailyTrend.map<ChartPoint | null>((day, index) => {
+    if (!day.mood) return null
+    const lastIndex = Math.max(1, dailyTrend.length - 1)
+    return {
+      date: day.date,
+      weekday: day.weekday,
+      mood: day.mood,
+      x: 30 + (index * 302) / lastIndex,
+      y: 120 - (getMoodScalePosition(day.mood) - 1) * 22,
+    }
+  })
+  const segments = points.flatMap((point, index) => {
+    const previous = index > 0 ? points[index - 1] : null
+    return point && previous
+      ? [{ x1: previous.x, y1: previous.y, x2: point.x, y2: point.y }]
+      : []
+  })
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-ink">Monthly mood trend</p>
+        <p className="text-xs text-ink-soft">{formatAnalyticsDate(startDate, { month: 'long', year: 'numeric' })}</p>
+      </div>
+      {checkInCount === 0 ? (
+        <p className="rounded-2xl bg-paper p-4 text-sm leading-6 text-ink-soft">
+          Your monthly mood trend will appear after your first check-in this month.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl bg-paper/80 p-3 sm:p-5">
+          <svg
+            viewBox="0 0 346 150"
+            className="h-auto w-full min-w-85"
+            role="img"
+            aria-label={`Mood trend for ${formatAnalyticsDate(startDate, { month: 'long', year: 'numeric' })}: ${dailyTrend.map((day) => `${day.date.slice(-2)} ${day.mood ? MOOD_LABELS[day.mood] : 'no check-in'}`).join(', ')}`}
+          >
+            {[0, 1, 2, 3, 4].map((step) => (
+              <g key={step}>
+                <line x1="25" y1={28 + step * 22} x2="336" y2={28 + step * 22} stroke="#20352c" strokeOpacity="0.08" strokeDasharray={step === 4 ? undefined : '3 5'} />
+                <text x="0" y={31 + step * 22} fill="#52645c" fontSize="8">
+                  {['Great', 'Good', 'Okay', 'Low', 'Very low'][step]}
+                </text>
+              </g>
+            ))}
+            {segments.map((segment, index) => (
+              <line key={index} x1={segment.x1} y1={segment.y1} x2={segment.x2} y2={segment.y2} stroke="#83a68e" strokeWidth="2" strokeLinecap="round" />
+            ))}
+            {points.map((point) => point && (
+              <circle key={point.date} cx={point.x} cy={point.y} r="3.5" fill={MOOD_COLORS[point.mood]} stroke="white" strokeWidth="1.5">
+                <title>{point.date}: {MOOD_LABELS[point.mood]}</title>
+              </circle>
+            ))}
+            {dailyTrend.map((day, index) => {
+              const dayNumber = Number(day.date.slice(-2))
+              if (dayNumber !== 1 && dayNumber % 5 !== 0 && dayNumber !== dailyTrend.length) return null
+              return (
+                <text key={day.date} x={30 + (index * 302) / Math.max(1, dailyTrend.length - 1)} y="145" textAnchor="middle" fill="#52645c" fontSize="8">
+                  {dayNumber}
+                </text>
+              )
+            })}
+          </svg>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MoodComparison({
+  label,
+  current,
+  previous,
+  currentPeriod,
+  previousPeriod,
+}: {
+  label: string
+  current: {
+    checkInCount: number
+    averageMoodScore: number | null
+  }
+  previous: MoodAnalytics['weekly']['previousPeriod']
+  currentPeriod: string
+  previousPeriod: string
+}) {
+  const currentScore = current.averageMoodScore
+  const previousScore = previous.averageMoodScore
+  let observation = 'More check-ins are needed in both periods before comparing mood averages.'
+  if (current.checkInCount >= 2 && previous.checkInCount >= 2 && currentScore !== null && previousScore !== null) {
+    const change = currentScore - previousScore
+    observation = change >= 0.3
+      ? 'Average recorded mood was higher in the current period.'
+      : change <= -0.3
+        ? 'Average recorded mood was lower in the current period.'
+        : 'Average recorded mood was similar across both periods.'
+  }
+
+  return (
+    <article className="rounded-2xl bg-paper p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{label}</p>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <div>
+          <p className="text-xs text-ink-soft">{currentPeriod}</p>
+          <p className="mt-1 font-display text-2xl text-forest">{currentScore === null ? '—' : `${currentScore.toFixed(1)} / 5`}</p>
+        </div>
+        <div>
+          <p className="text-xs text-ink-soft">{previousPeriod}</p>
+          <p className="mt-1 font-display text-2xl text-ink-soft">{previousScore === null ? '—' : `${previousScore.toFixed(1)} / 5`}</p>
+        </div>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-ink-soft">{observation}</p>
+    </article>
+  )
+}
+
 function MoodDistribution({ analytics }: { analytics: MoodAnalytics }) {
   const { moodCounts, checkInCount } = analytics.monthly
 
@@ -233,7 +352,10 @@ function EmotionTrends({ analytics }: { analytics: MoodAnalytics }) {
 
 function PersonalInsights({ analytics }: { analytics: MoodAnalytics }) {
   const { weekly, monthly } = analytics
-  const hasEnoughData = weekly.checkInCount >= 2 || monthly.checkInCount >= 2
+  const hasEnoughData =
+    weekly.checkInCount >= 2 ||
+    monthly.checkInCount >= 2 ||
+    (weekly.checkInCount >= 2 && weekly.previousPeriod.checkInCount >= 2)
 
   if (!hasEnoughData) {
     return (
@@ -247,9 +369,9 @@ function PersonalInsights({ analytics }: { analytics: MoodAnalytics }) {
   }
 
   const insights: string[] = []
-  if (weekly.checkInCount >= 2) {
+  if (weekly.checkInCount > 0) {
     insights.push(
-      `You checked in on ${weekly.checkInCount} of the last 7 days${weekly.averageIntensity === null ? '' : `, with an average intensity of ${weekly.averageIntensity.toFixed(1)} out of 5`}.`,
+      `You checked in on ${new Set(weekly.days.filter((day) => day.mood).map((day) => day.date)).size} of the last 7 days.`,
     )
   }
   if (monthly.checkInCount >= 2 && monthly.mostFrequentMoods.length > 0) {
@@ -257,6 +379,28 @@ function PersonalInsights({ analytics }: { analytics: MoodAnalytics }) {
     insights.push(
       `${moodNames.length > 1 ? 'Your most frequently recorded moods are' : 'Your most frequently recorded mood is'} ${moodNames.join(' and ')} this month (${monthly.moodCounts[monthly.mostFrequentMoods[0]]} ${monthly.moodCounts[monthly.mostFrequentMoods[0]] === 1 ? 'check-in' : 'check-ins'}).`,
     )
+  }
+  const previousWeekAverage = weekly.previousPeriod.averageMoodScore
+  if (
+    weekly.checkInCount >= 2 &&
+    weekly.previousPeriod.checkInCount >= 2 &&
+    weekly.averageMoodScore !== null &&
+    previousWeekAverage !== null
+  ) {
+    const difference = weekly.averageMoodScore - previousWeekAverage
+    if (difference >= 0.3) insights.push('Your average recorded mood was higher than in the previous 7-day period.')
+    else if (difference <= -0.3) insights.push('Your average recorded mood was lower than in the previous 7-day period.')
+  }
+  if (monthly.checkInCount >= 2 && monthly.previousPeriod.checkInCount >= 2) {
+    const currentTopEmotion = monthly.emotions[0]
+    const previousEmotionCount =
+      monthly.previousPeriod.emotions.find(({ tag }) => tag === currentTopEmotion?.tag)?.count ?? 0
+    if (currentTopEmotion && currentTopEmotion.count > previousEmotionCount) {
+      const label =
+        EMOTION_OPTIONS.find(({ value }) => value === currentTopEmotion.tag)?.label ??
+        currentTopEmotion.tag
+      insights.push(`${label} appeared more often in this month-to-date period than in the comparable period last month.`)
+    }
   }
 
   return (
@@ -271,18 +415,37 @@ function PersonalInsights({ analytics }: { analytics: MoodAnalytics }) {
   )
 }
 
-export function MoodAnalyticsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
+export function MoodAnalyticsPanel({
+  timezone,
+  refreshKey = 0,
+  analyticsData,
+}: {
+  timezone: string | null
+  refreshKey?: number
+  analyticsData?: MoodAnalytics
+}) {
   const { user } = useAuth()
   const [analytics, setAnalytics] = useState<MoodAnalytics | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [today, setToday] = useState(getLocalDateString)
+  const [today, setToday] = useState(() =>
+    getDateStringInTimezone(new Date(), timezone ?? getBrowserTimezone()),
+  )
   const [reloadCount, setReloadCount] = useState(0)
   const todayString = today
 
   useEffect(() => {
     let active = true
     const userId = user?.id
+
+    if (analyticsData) {
+      setAnalytics(analyticsData)
+      setIsLoading(false)
+      setError(null)
+      return () => {
+        active = false
+      }
+    }
 
     setAnalytics(null)
     setIsLoading(true)
@@ -307,17 +470,19 @@ export function MoodAnalyticsPanel({ refreshKey = 0 }: { refreshKey?: number }) 
     return () => {
       active = false
     }
-  }, [user?.id, todayString, reloadCount, refreshKey])
+  }, [user?.id, todayString, reloadCount, refreshKey, analyticsData])
 
   useEffect(() => {
-    const refreshLocalDate = () => setToday(getLocalDateString())
+    const refreshLocalDate = () =>
+      setToday(getDateStringInTimezone(new Date(), timezone ?? getBrowserTimezone()))
+    refreshLocalDate()
     window.addEventListener('focus', refreshLocalDate)
     const intervalId = window.setInterval(refreshLocalDate, 60_000)
     return () => {
       window.removeEventListener('focus', refreshLocalDate)
       window.clearInterval(intervalId)
     }
-  }, [])
+  }, [timezone])
 
   const monthLabel = formatAnalyticsDate(
     analytics?.monthly.startDate ?? todayString.slice(0, 7) + '-01',
@@ -367,6 +532,24 @@ export function MoodAnalyticsPanel({ refreshKey = 0 }: { refreshKey?: number }) 
           <div className="grid gap-3 sm:grid-cols-2">
             <article className="rounded-2xl bg-paper p-5">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                Weekly average mood
+              </p>
+              <p className="mt-2 font-display text-3xl text-forest">
+                {analytics.weekly.averageMoodScore === null ? '—' : `${analytics.weekly.averageMoodScore.toFixed(1)} / 5`}
+              </p>
+              <p className="mt-1 text-xs text-ink-soft">Mood-level average from recorded check-ins</p>
+            </article>
+            <article className="rounded-2xl bg-paper p-5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                Monthly average mood
+              </p>
+              <p className="mt-2 font-display text-3xl text-forest">
+                {analytics.monthly.averageMoodScore === null ? '—' : `${analytics.monthly.averageMoodScore.toFixed(1)} / 5`}
+              </p>
+              <p className="mt-1 text-xs text-ink-soft">Mood-level average from recorded check-ins</p>
+            </article>
+            <article className="rounded-2xl bg-paper p-5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                 Weekly average intensity
               </p>
               <p className="mt-2 font-display text-3xl text-forest">
@@ -389,7 +572,30 @@ export function MoodAnalyticsPanel({ refreshKey = 0 }: { refreshKey?: number }) 
             </article>
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <MoodComparison
+              label="Week-over-week mood"
+              current={analytics.weekly}
+              previous={analytics.weekly.previousPeriod}
+              currentPeriod="Last 7 days"
+              previousPeriod="Prior 7 days"
+            />
+            <MoodComparison
+              label="Month-over-month mood"
+              current={analytics.monthly}
+              previous={analytics.monthly.previousPeriod}
+              currentPeriod="This month to date"
+              previousPeriod="Comparable days last month"
+            />
+            <article className="rounded-2xl bg-paper p-5 sm:col-span-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Check-in consistency</p>
+              <p className="mt-2 font-display text-3xl text-forest">{analytics.weekly.consistencyPercent}%</p>
+              <p className="mt-1 text-xs text-ink-soft">{analytics.weekly.checkInCount} recorded {analytics.weekly.checkInCount === 1 ? 'check-in' : 'check-ins'} across 7 days</p>
+            </article>
+          </div>
+
           <WeeklyMoodChart analytics={analytics} />
+          <MonthlyMoodChart analytics={analytics} />
           {analytics.monthly.checkInCount === 0 && (
             <div className="rounded-2xl border border-dashed border-ink/15 bg-paper/50 p-6 text-center">
               <p className="font-semibold text-ink">Your analytics will grow with your check-ins.</p>

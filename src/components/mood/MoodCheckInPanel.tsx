@@ -2,23 +2,27 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { getAuthErrorMessage } from '../../lib/auth-errors'
 import {
+  getDateStringInTimezone,
   getLocalDateString,
   loadMoodCheckIns,
   saveMoodCheckIn,
   type MoodCheckIn,
   type MoodCheckInDraft,
 } from '../../lib/mood-check-ins'
+import { getBrowserTimezone } from '../../lib/profile-timezone'
 import { MoodCheckInForm } from './MoodCheckInForm'
 import { MoodHistoryList } from './MoodHistoryList'
 
 export function MoodCheckInPanel({
   isTimezoneReady,
   timezoneError,
+  timezone,
   ensureProfileTimezone,
   onSaved,
 }: {
   isTimezoneReady: boolean
   timezoneError: string | null
+  timezone: string | null
   ensureProfileTimezone: () => Promise<void>
   onSaved?: () => void
 }) {
@@ -28,7 +32,11 @@ export function MoodCheckInPanel({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [localDate, setLocalDate] = useState(getLocalDateString)
+  const [localDate, setLocalDate] = useState(() =>
+    timezone
+      ? getDateStringInTimezone(new Date(), timezone)
+      : getLocalDateString(),
+  )
   const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
@@ -65,18 +73,26 @@ export function MoodCheckInPanel({
   }, [user?.id, reloadCount])
 
   useEffect(() => {
-    const updateLocalDate = () => setLocalDate(getLocalDateString())
+    const updateLocalDate = () =>
+      setLocalDate(
+        timezone
+          ? getDateStringInTimezone(new Date(), timezone)
+          : getLocalDateString(),
+      )
+    updateLocalDate()
     window.addEventListener('focus', updateLocalDate)
     const intervalId = window.setInterval(updateLocalDate, 60_000)
     return () => {
       window.removeEventListener('focus', updateLocalDate)
       window.clearInterval(intervalId)
     }
-  }, [])
+  }, [timezone])
 
   async function handleSave(draft: MoodCheckInDraft) {
     await ensureProfileTimezone()
-    const checkInDate = getLocalDateString()
+    const checkInDate = timezone
+      ? getDateStringInTimezone(new Date(), timezone)
+      : getLocalDateString()
     const savedEntry = await saveMoodCheckIn(checkInDate, draft)
     setLocalDate(checkInDate)
     setEntries((current) =>
@@ -97,7 +113,9 @@ export function MoodCheckInPanel({
     setIsLoadingMore(true)
     setError(null)
     try {
-      const result = await loadMoodCheckIns(userId, lastEntry.check_in_date)
+      const result = await loadMoodCheckIns(userId, {
+        beforeDate: lastEntry.check_in_date,
+      })
       setEntries((current) => {
         const existingIds = new Set(current.map((entry) => entry.id))
         return [
@@ -134,6 +152,7 @@ export function MoodCheckInPanel({
         isLoadingMore={isLoadingMore}
         hasMore={hasMore}
         error={error}
+        timezone={timezone ?? getBrowserTimezone()}
         onRetry={() => setReloadCount((count) => count + 1)}
         onLoadMore={() => void handleLoadMore()}
       />

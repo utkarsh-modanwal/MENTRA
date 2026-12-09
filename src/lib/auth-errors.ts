@@ -17,6 +17,14 @@ export function getAuthErrorMessage(error: unknown) {
       : ''
 
   if (
+    code === 'pgrst205' &&
+    message.includes('journal_entries') &&
+    message.includes('schema cache')
+  ) {
+    return 'The journal table is not available in Supabase yet. Apply the journal migration and refresh the schema cache, then try again.'
+  }
+
+  if (
     status === 429 ||
     code.includes('rate') ||
     message.includes('rate limit') ||

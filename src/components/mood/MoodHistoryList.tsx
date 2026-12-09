@@ -1,4 +1,4 @@
-import { LoaderCircle } from 'lucide-react'
+import { LoaderCircle, Pencil, Trash2 } from 'lucide-react'
 import {
   EMOTION_OPTIONS,
   formatLocalDate,
@@ -13,8 +13,11 @@ type MoodHistoryListProps = {
   isLoadingMore: boolean
   hasMore: boolean
   error: string | null
+  timezone: string
   onRetry: () => void
   onLoadMore: () => void
+  onEdit?: (entry: MoodCheckIn) => void
+  onDelete?: (entry: MoodCheckIn) => void
 }
 
 function groupByLocalDate(entries: MoodCheckIn[]) {
@@ -33,8 +36,11 @@ export function MoodHistoryList({
   isLoadingMore,
   hasMore,
   error,
+  timezone,
   onRetry,
   onLoadMore,
+  onEdit,
+  onDelete,
 }: MoodHistoryListProps) {
   const groups = groupByLocalDate(entries)
 
@@ -99,10 +105,41 @@ export function MoodHistoryList({
                       className="rounded-2xl border border-ink/5 bg-paper/70 p-5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <p className="font-semibold text-ink">{moodLabel}</p>
-                        <p className="text-xs text-ink-soft">
-                          Intensity {entry.intensity}/5 · {intensityLabel}
-                        </p>
+                        <div>
+                          <p className="font-semibold text-ink">{moodLabel}</p>
+                          <time className="mt-1 block text-xs text-ink-soft" dateTime={entry.created_at}>
+                            {new Intl.DateTimeFormat(undefined, {
+                              hour: 'numeric',
+                              minute: '2-digit',
+                              timeZone: timezone,
+                            }).format(new Date(entry.created_at))}
+                          </time>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <p className="text-xs text-ink-soft">
+                            Intensity {entry.intensity}/5 · {intensityLabel}
+                          </p>
+                          {onEdit && (
+                            <button
+                              type="button"
+                              onClick={() => onEdit(entry)}
+                              aria-label={`Edit ${moodLabel} check-in from ${formatLocalDate(date)}`}
+                              className="grid size-9 place-items-center rounded-full text-ink-soft hover:bg-sage-light hover:text-forest"
+                            >
+                              <Pencil size={15} />
+                            </button>
+                          )}
+                          {onDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDelete(entry)}
+                              aria-label={`Delete ${moodLabel} check-in from ${formatLocalDate(date)}`}
+                              className="grid size-9 place-items-center rounded-full text-ink-soft hover:bg-[#fff3ef] hover:text-[#8a4435]"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       {emotionLabels.length > 0 && (
                         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Emotions">
@@ -117,7 +154,7 @@ export function MoodHistoryList({
                         </ul>
                       )}
                       {entry.reflection && (
-                        <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">
+                        <p className="mt-4 whitespace-pre-wrap wrap-break-word text-sm leading-6 text-ink-soft">
                           {entry.reflection}
                         </p>
                       )}

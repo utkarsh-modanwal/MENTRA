@@ -19,6 +19,10 @@ export type EmotionTag =
   | 'lonely'
   | 'grateful'
   | 'overwhelmed'
+  | 'stressed'
+  | 'motivated'
+  | 'confused'
+  | 'excited'
 
 export type Database = {
   __InternalSupabase: {
@@ -83,6 +87,33 @@ export type Database = {
           emotion_tags?: EmotionTag[]
           reflection?: string | null
           created_at?: string
+        }
+        Relationships: []
+      }
+      journal_entries: {
+        Row: {
+          id: string
+          user_id: string
+          title: string
+          content: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id?: string
+          title: string
+          content: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          title?: string
+          content?: string
+          created_at?: string
+          updated_at?: string
         }
         Relationships: []
       }
